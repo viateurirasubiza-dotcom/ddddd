@@ -1,0 +1,269 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vibrant Attendance Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+/* Body & Background */
+body {
+    margin:0;
+    font-family:'Roboto', sans-serif;
+    background: linear-gradient(135deg, #ff9a9e 0%, #fad0c4 50%, #a18cd1 100%);
+    min-height:100vh;
+    padding:10px;
+    color:#333; /* dark text instead of white */
+}
+/* Container */
+.container {
+    max-width:480px;
+    margin:auto;
+}
+/* Header */
+h1 {
+    text-align:center;
+    margin-bottom:15px;
+    font-weight:700;
+    color:#222; /* dark header text */
+    text-shadow:1px 1px 3px rgba(0,0,0,0.2);
+}
+/* Cards */
+.card {
+    background: linear-gradient(135deg, #fef9c3, #d9f99d); /* soft gradient instead of white */
+    border-radius:16px;
+    padding:16px;
+    margin-bottom:15px;
+    box-shadow:0 6px 15px rgba(0,0,0,0.2);
+    transition:0.3s;
+}
+.card:hover{
+    transform: translateY(-5px);
+    box-shadow:0 12px 25px rgba(0,0,0,0.25);
+}
+/* Inputs & Buttons */
+input, select, button{
+    width:100%;
+    padding:12px 14px;
+    margin-top:10px;
+    border-radius:12px;
+    font-size:16px;
+    border:none;
+    outline:none;
+    transition:0.3s;
+}
+input, select{
+    border:1px solid #ccc;
+    background:#f3f4f6; /* light gray background instead of white */
+}
+input:focus, select:focus{
+    border:2px solid #ff6a00;
+    box-shadow:0 0 8px rgba(255,106,0,0.4);
+}
+button{
+    font-weight:bold;
+    cursor:pointer;
+    color:#fff;
+}
+#submitBtn{ background: linear-gradient(45deg,#36d1dc,#5b86e5);}
+#submitBtn:hover{ opacity:0.85; }
+#changePasswordBtn{ background: linear-gradient(45deg,#f7971e,#ffd200);}
+#changePasswordBtn:hover{ opacity:0.85; }
+#downloadPdfBtn{ background: linear-gradient(45deg,#43e97b,#38f9d7);}
+#downloadPdfBtn:hover{ opacity:0.85; }
+
+/* Table */
+table{
+    width:100%;
+    border-collapse:collapse;
+    margin-top:15px;
+    border-radius:12px;
+    overflow:hidden;
+    display:none;
+    background: linear-gradient(135deg, #ffecd2, #fcb69f); /* soft gradient instead of white */
+}
+th, td{
+    padding:10px;
+    text-align:center;
+    border:1px solid #ddd;
+}
+th{ background:#fcd5ce; } /* light colored header instead of white */
+.present{ color:#4caf50; font-weight:bold; }
+.late{ color:#e53935; font-weight:bold; }
+
+/* Chart */
+#chartsCard canvas{ width:100%!important; height:auto!important; }
+
+/* FAB */
+.fab{
+    position:fixed;
+    bottom:20px;
+    right:20px;
+    background: linear-gradient(45deg,#ff6a00,#ffb347);
+    color:#fff;
+    border:none;
+    border-radius:50%;
+    width:60px;
+    height:60px;
+    font-size:30px;
+    box-shadow:0 6px 15px rgba(0,0,0,0.3);
+    cursor:pointer;
+    transition:0.3s;
+}
+.fab:hover{ transform: scale(1.1); }
+
+</style>
+</head>
+<body>
+
+<div class="container">
+<h1>🌈 Vibrant Attendance</h1>
+
+<div class="card" id="loginCard">
+    <label>Role:</label>
+    <select id="roleSelect">
+        <option value="teacher">Teacher</option>
+        <option value="admin">Admin</option>
+    </select>
+    <input type="text" id="teacherName" placeholder="Enter your name">
+    <input type="password" id="adminPassword" placeholder="Admin Password" style="display:none;">
+    <button id="submitBtn">Submit</button>
+    <button id="changePasswordBtn" style="display:none;">Change Password</button>
+    <button id="downloadPdfBtn" style="display:none;">Download PDF</button>
+</div>
+
+<div class="card">
+    <table id="attendanceTable">
+        <thead>
+            <tr><th>Name</th><th>Status</th><th>Date</th><th>Check-in</th><th>Message</th></tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+</div>
+
+<div class="card" id="chartsCard" style="display:none;">
+    <canvas id="statusChart" height="120"></canvas>
+</div>
+</div>
+
+<!-- Floating Button Example -->
+<button class="fab" onclick="alert('Add Attendance Action')">+</button>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+<script>
+// JS logic unchanged
+const tableBody=document.querySelector('#attendanceTable tbody');
+const submitBtn=document.getElementById('submitBtn');
+const roleSelect=document.getElementById('roleSelect');
+const teacherNameInput=document.getElementById('teacherName');
+const adminPasswordInput=document.getElementById('adminPassword');
+const changePasswordBtn=document.getElementById('changePasswordBtn');
+const attendanceTable=document.getElementById('attendanceTable');
+const downloadPdfBtn=document.getElementById('downloadPdfBtn');
+const chartsCard=document.getElementById('chartsCard');
+
+let attendanceData=[];
+
+// Admin registration
+if(!localStorage.getItem('adminPassword')){
+    const newPass=prompt("No admin found. Set new admin password:");
+    if(newPass)localStorage.setItem('adminPassword',newPass);
+    else alert("Admin registration required!");
+}
+
+function getCurrentDate(){return new Date().toLocaleDateString();}
+function getCurrentTime(){return new Date().toLocaleTimeString();}
+function addAttendanceEntry(name){
+    const now=new Date();
+    const status=(now.getHours()>8||(now.getHours()===8 && now.getMinutes()>0))?'Late':'Present';
+    const message=status==='Late'?'You are late!':'-';
+    return {name,status,date:getCurrentDate(),checkIn:getCurrentTime(),message};
+}
+function renderAdminTable(){
+    tableBody.innerHTML='';
+    attendanceData.forEach(entry=>{
+        const row=document.createElement('tr');
+        row.innerHTML=`<td>${entry.name}</td>
+        <td class="${entry.status==='Late'?'late':'present'}">${entry.status}</td>
+        <td>${entry.date}</td>
+        <td>${entry.checkIn}</td>
+        <td>${entry.message}</td>`;
+        tableBody.appendChild(row);
+    });
+    attendanceTable.style.display='table';
+    updateCharts();
+}
+function updateCharts(){
+    chartsCard.style.display='block';
+    const presentCount=attendanceData.filter(e=>e.status==='Present').length;
+    const lateCount=attendanceData.filter(e=>e.status==='Late').length;
+
+    if(window.statusChartInstance) window.statusChartInstance.destroy();
+    const ctx=document.getElementById('statusChart').getContext('2d');
+    window.statusChartInstance=new Chart(ctx,{
+        type:'doughnut',
+        data:{
+            labels:['Present','Late'],
+            datasets:[{
+                data:[presentCount,lateCount],
+                backgroundColor:['#4caf50','#e53935'],
+                hoverOffset:10
+            }]
+        },
+        options:{responsive:true, plugins:{legend:{position:'bottom'}}}
+    });
+}
+
+roleSelect.addEventListener('change',()=>{
+    if(roleSelect.value==='admin'){
+        adminPasswordInput.style.display='inline-block';
+        changePasswordBtn.style.display='inline-block';
+        downloadPdfBtn.style.display='none';
+        attendanceTable.style.display='none';
+        chartsCard.style.display='none';
+    } else {
+        adminPasswordInput.style.display='none';
+        changePasswordBtn.style.display='none';
+        downloadPdfBtn.style.display='none';
+        attendanceTable.style.display='none';
+        chartsCard.style.display='none';
+    }
+});
+
+submitBtn.addEventListener('click',()=>{
+    const role=roleSelect.value;
+    const name=teacherNameInput.value.trim();
+    if(!name){alert("Enter your name"); return;}
+    if(role==='teacher'){
+        attendanceData.push(addAttendanceEntry(name));
+        alert("Your attendance recorded!");
+    } else {
+        const savedPassword=localStorage.getItem('adminPassword');
+        if(adminPasswordInput.value===savedPassword){
+            renderAdminTable();
+            downloadPdfBtn.style.display='inline-block';
+            alert("Admin login successful!");
+        } else alert("Incorrect Admin Password!");
+    }
+    teacherNameInput.value='';
+    adminPasswordInput.value='';
+});
+
+changePasswordBtn.addEventListener('click',()=>{
+    const newPass=prompt("Enter new admin password:");
+    if(newPass){localStorage.setItem('adminPassword',newPass);alert("Password updated!");}
+});
+
+downloadPdfBtn.addEventListener('click',()=>{
+    const { jsPDF }=window.jspdf;
+    const doc=new jsPDF();
+    doc.setFontSize(14);
+    doc.text("Attendance Report",14,20);
+    const rows=attendanceData.map(e=>[e.name,e.status,e.date,e.checkIn,e.message]);
+    doc.autoTable({head:[['Name','Status','Date','Check-in','Message']],body:rows,startY:30});
+    doc.save("attendance_report.pdf");
+});
+</script>
+</body>
+</html>
